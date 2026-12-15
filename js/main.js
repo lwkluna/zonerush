@@ -13,6 +13,95 @@ const { walls, width: MW, height: MH } = MAP_DATA;
 let state = 'menu', player, bots = [], fighters = [], bullets, zone;
 const keys = {}, mouse = { x: 0, y: 0, down: false };
 
+const touchMove = { active: false, id: null, dx: 0, dy: 0 };
+let mobileFiring = false;
+const stickZone = $('stick-zone');
+const stickKnob = $('stick-knob');
+const fireBtn = $('fire-btn');
+const reloadBtn = $('reload-btn');
+const STICK_MAX = 40;
+
+function resetStick() {
+  touchMove.active = false;
+  touchMove.id = null;
+  touchMove.dx = 0;
+  touchMove.dy = 0;
+  if (stickKnob) stickKnob.style.transform = 'translate(0px, 0px)';
+}
+
+function updateStick(clientX, clientY) {
+  if (!stickZone) return;
+  const rect = stickZone.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  let ox = clientX - cx;
+  let oy = clientY - cy;
+  const dist = Math.hypot(ox, oy);
+  if (dist > STICK_MAX && dist > 0) {
+    ox = (ox / dist) * STICK_MAX;
+    oy = (oy / dist) * STICK_MAX;
+  }
+  if (stickKnob) stickKnob.style.transform = `translate(${ox}px, ${oy}px)`;
+  touchMove.dx = dist > 6 ? ox / STICK_MAX : 0;
+  touchMove.dy = dist > 6 ? oy / STICK_MAX : 0;
+}
+
+if (stickZone) {
+  stickZone.addEventListener('touchstart', e => {
+    e.preventDefault();
+    if (touchMove.active) return;
+    const t = e.changedTouches[0];
+    touchMove.active = true;
+    touchMove.id = t.identifier;
+    updateStick(t.clientX, t.clientY);
+  }, { passive: false });
+
+  stickZone.addEventListener('touchmove', e => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier === touchMove.id) updateStick(t.clientX, t.clientY);
+    }
+  }, { passive: false });
+
+  const endStick = e => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === touchMove.id) resetStick();
+    }
+  };
+  stickZone.addEventListener('touchend', endStick);
+  stickZone.addEventListener('touchcancel', endStick);
+}
+
+if (fireBtn) {
+  fireBtn.addEventListener('touchstart', e => { e.preventDefault(); mobileFiring = true; }, { passive: false });
+  fireBtn.addEventListener('touchend', e => { e.preventDefault(); mobileFiring = false; }, { passive: false });
+  fireBtn.addEventListener('touchcancel', () => { mobileFiring = false; });
+}
+
+if (reloadBtn) {
+  reloadBtn.addEventListener('touchstart', e => {
+    e.preventDefault();
+    if (player?.alive) player.reload(performance.now());
+  }, { passive: false });
+  reloadBtn.addEventListener('click', () => {
+    if (player?.alive) player.reload(performance.now());
+  });
+}
+
+cv.addEventListener('touchstart', e => {
+  if (state !== 'playing') return;
+  const t = e.changedTouches[0];
+  mouse.x = t.clientX;
+  mouse.y = t.clientY;
+}, { passive: true });
+
+cv.addEventListener('touchmove', e => {
+  if (state !== 'playing') return;
+  const t = e.changedTouches[0];
+  mouse.x = t.clientX;
+  mouse.y = t.clientY;
+}, { passive: true });
+
 function resize() { cv.width = innerWidth; cv.height = innerHeight; }
 addEventListener('resize', resize); resize();
 addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyR' && player?.alive) player.reload(performance.now()); });
@@ -29,7 +118,7 @@ function startGame() {
   bots = spawnBots(pts.slice(1), BOT_COUNT);
   fighters = [player, ...bots];
   bullets = new Bullets(); zone = new Zone(MAP_DATA);
-  mouse.down = false; state = 'playing';
+  mouse.down = false; mobileFiring = false; resetStick(); state = 'playing';
   $('overlay').style.display = 'none';
 }
 
@@ -44,10 +133,12 @@ function endGame(won, place) {
 function update(dt, now) {
   if (player.alive) {
     player.update(now);
-    const dx = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), dy = (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0);
+    let dx = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+    let dy = (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0);
+    if (touchMove.active) { dx = touchMove.dx; dy = touchMove.dy; }
     player.move(dx, dy, dt, walls, MAP_DATA);
     player.angle = Math.atan2(mouse.y - cv.height / 2, mouse.x - cv.width / 2);
-    if (mouse.down && state === 'playing') player.shoot(bullets, now);
+    if ((mouse.down || mobileFiring) && state === 'playing') player.shoot(bullets, now);
   }
   const ctx = { fighters, walls, map: MAP_DATA, zone, bullets };
   for (const b of bots) if (b.alive) updateBot(b, dt, now, ctx);
