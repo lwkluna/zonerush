@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zone Rush</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div id="top-bar">
+    <span id="zone-timer">Zone</span>
+    <span id="alive-count">Alive: 0</span>
+  </div>
+  <canvas id="minimap" width="150" height="150"></canvas>
+  <div id="bottom-bar">
+    <div class="bar"><div id="shield-fill" class="fill"></div><span id="shield-text"></span></div>
+    <div class="bar"><div id="hp-fill" class="fill"></div><span id="hp-text"></span></div>
+    <div id="weapon-box"><span id="weapon-name"></span> <span id="ammo"></span></div>
+  </div>
+</div>
+
+<div id="overlay">
+  <h1 id="overlay-title">ZONE RUSH</h1>
+  <p id="overlay-sub">WASD move · Mouse aim · Click shoot · R reload</p>
+  <button id="start-btn">PLAY</button>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
