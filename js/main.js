@@ -14,18 +14,19 @@ let state = 'menu', player, bots = [], fighters = [], bullets, zone;
 const keys = {}, mouse = { x: 0, y: 0, down: false };
 
 const touchMove = { active: false, id: null, dx: 0, dy: 0 };
-let mobileFiring = false;
+const touchAim = { active: false, id: null };
 const stickZone = $('stick-zone');
 const stickKnob = $('stick-knob');
-const fireBtn = $('fire-btn');
 const reloadBtn = $('reload-btn');
 const STICK_MAX = 40;
 
-function resetStick() {
+function resetTouches() {
   touchMove.active = false;
   touchMove.id = null;
   touchMove.dx = 0;
   touchMove.dy = 0;
+  touchAim.active = false;
+  touchAim.id = null;
   if (stickKnob) stickKnob.style.transform = 'translate(0px, 0px)';
 }
 
@@ -49,6 +50,7 @@ function updateStick(clientX, clientY) {
 if (stickZone) {
   stickZone.addEventListener('touchstart', e => {
     e.preventDefault();
+    e.stopPropagation();
     if (touchMove.active) return;
     const t = e.changedTouches[0];
     touchMove.active = true;
@@ -58,29 +60,32 @@ if (stickZone) {
 
   stickZone.addEventListener('touchmove', e => {
     e.preventDefault();
+    e.stopPropagation();
     for (const t of e.changedTouches) {
       if (t.identifier === touchMove.id) updateStick(t.clientX, t.clientY);
     }
   }, { passive: false });
 
   const endStick = e => {
+    e.stopPropagation();
     for (const t of e.changedTouches) {
-      if (t.identifier === touchMove.id) resetStick();
+      if (t.identifier === touchMove.id) {
+        touchMove.active = false;
+        touchMove.id = null;
+        touchMove.dx = 0;
+        touchMove.dy = 0;
+        if (stickKnob) stickKnob.style.transform = 'translate(0px, 0px)';
+      }
     }
   };
   stickZone.addEventListener('touchend', endStick);
   stickZone.addEventListener('touchcancel', endStick);
 }
 
-if (fireBtn) {
-  fireBtn.addEventListener('touchstart', e => { e.preventDefault(); mobileFiring = true; }, { passive: false });
-  fireBtn.addEventListener('touchend', e => { e.preventDefault(); mobileFiring = false; }, { passive: false });
-  fireBtn.addEventListener('touchcancel', () => { mobileFiring = false; });
-}
-
 if (reloadBtn) {
   reloadBtn.addEventListener('touchstart', e => {
     e.preventDefault();
+    e.stopPropagation();
     if (player?.alive) player.reload(performance.now());
   }, { passive: false });
   reloadBtn.addEventListener('click', () => {
@@ -88,19 +93,40 @@ if (reloadBtn) {
   });
 }
 
-cv.addEventListener('touchstart', e => {
+// Any touch outside the joystick and reload button aims + fires in that direction
+addEventListener('touchstart', e => {
   if (state !== 'playing') return;
-  const t = e.changedTouches[0];
-  mouse.x = t.clientX;
-  mouse.y = t.clientY;
+  for (const t of e.changedTouches) {
+    if (t.identifier === touchMove.id) continue;
+    if (!touchAim.active) {
+      touchAim.active = true;
+      touchAim.id = t.identifier;
+      mouse.x = t.clientX;
+      mouse.y = t.clientY;
+    }
+  }
 }, { passive: true });
 
-cv.addEventListener('touchmove', e => {
+addEventListener('touchmove', e => {
   if (state !== 'playing') return;
-  const t = e.changedTouches[0];
-  mouse.x = t.clientX;
-  mouse.y = t.clientY;
+  for (const t of e.changedTouches) {
+    if (t.identifier === touchAim.id) {
+      mouse.x = t.clientX;
+      mouse.y = t.clientY;
+    }
+  }
 }, { passive: true });
+
+const endAimTouch = e => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === touchAim.id) {
+      touchAim.active = false;
+      touchAim.id = null;
+    }
+  }
+};
+addEventListener('touchend', endAimTouch);
+addEventListener('touchcancel', endAimTouch);
 
 function resize() { cv.width = innerWidth; cv.height = innerHeight; }
 addEventListener('resize', resize); resize();
@@ -118,12 +144,13 @@ function startGame() {
   bots = spawnBots(pts.slice(1), BOT_COUNT);
   fighters = [player, ...bots];
   bullets = new Bullets(); zone = new Zone(MAP_DATA);
-  mouse.down = false; mobileFiring = false; resetStick(); state = 'playing';
+  mouse.down = false; resetTouches(); state = 'playing';
   $('overlay').style.display = 'none';
 }
 
 function endGame(won, place) {
   state = 'over';
+  resetTouches();
   $('overlay-title').textContent = won ? 'VICTORY' : 'ELIMINATED';
   $('overlay-sub').textContent = won ? 'Last one standing!' : `You placed #${place}`;
   $('start-btn').textContent = 'PLAY AGAIN';
@@ -138,7 +165,7 @@ function update(dt, now) {
     if (touchMove.active) { dx = touchMove.dx; dy = touchMove.dy; }
     player.move(dx, dy, dt, walls, MAP_DATA);
     player.angle = Math.atan2(mouse.y - cv.height / 2, mouse.x - cv.width / 2);
-    if ((mouse.down || mobileFiring) && state === 'playing') player.shoot(bullets, now);
+    if ((mouse.down || touchAim.active) && state === 'playing') player.shoot(bullets, now);
   }
   const ctx = { fighters, walls, map: MAP_DATA, zone, bullets };
   for (const b of bots) if (b.alive) updateBot(b, dt, now, ctx);
